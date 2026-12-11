@@ -1,8 +1,32 @@
-# The Hidden Districts — urban mobility types from bike-share data
+# The Hidden Districts: типы мобильности Бостона по данным Bluebikes
 
-ML II, RK2 final project, variant 1.
+ML II, RK2, Project 1 (Urban Mobility). Marua Makpyr.
 
-Question: how many mobility types does a city have if nobody labelled the districts?
-Thesis: clusters of urban behaviour reflect infrastructure, not people.
+**Вопрос.** Сколько «типов мобильности» есть в городе, если районы никто не размечал?
+**Тезис.** Кластеры городского поведения отражают инфраструктуру, а не людей.
 
-Work in progress.
+Почему Бостон: кейс этапа 5 (Street Bump) тоже бостонский, поэтому вопрос «данные о городе смещены в сторону богатых районов» проверяется на том же городе. Велопрокат Bluebikes с 2023 по 2026 расширялся в бедные районы по фазам, а летом 2022 на месяц закрыли Orange Line, и город раздавал бесплатные велосипеды. Это реальные изменения инфраструктуры с датами, на них проверяется тезис и дрейф.
+
+## Данные
+| Что | Откуда |
+|---|---|
+| Поездки, январь 2022 – ноябрь 2026 (59 месяцев) | Bluebikes System Data, s3.amazonaws.com/hubway-data |
+| Границы census tracts (TIGER 2024) | Census Reporter API |
+| Медианный доход и население по tract, с погрешностью (ACS 2020–2024) | Census Reporter API, таблицы B19013, B01003 |
+| Станции метро и электрички | MBTA GTFS |
+| Погода | Open-Meteo |
+
+Зона = census tract, в котором стоит хотя бы одна станция. Спрос зоны = начатые и законченные поездки по часам.
+
+## План
+1. **Кластеры (Stage 1).** Профиль зоны: доля поездок по часам в будни и выходные (48 чисел, форма дня без объёма). PCA и UMAP, K-Means и GMM, k по silhouette / Davies–Bouldin / BIC, стабильность ARI на 20 bootstrap. Ловушка: null-модели (перемешанные часы, только объём) тоже дают «хороший» silhouette. Проверка тезиса: что лучше объясняет тип зоны, инфраструктура (метро, плотность станций, центр) или доход; и меняется ли тип зоны, когда в неё приходят станции.
+2. **Генеративные модели (Stage 2).** VAE на дневных кривых спроса (beta sweep, латентное пространство, интерполяция). cGAN (WGAN-GP) по типу дня генерирует редкие дни: метели, праздники, марафон. Mode collapse, MMD, train-on-synthetic-test-on-real, проверка приватности по ближайшему соседу.
+3. **Bias (Stage 3).** Прогноз спроса зоны на час. Ошибка в бедных и богатых зонах: разрыв MAE и WAPE с bootstrap-интервалами, пересечение «доход × далеко от метро», proxy-признак, перевзвешивание и кривая «точность vs разрыв». Model Card.
+4. **MLOps (Stage 4).** FastAPI `/predict` (профиль зоны -> тип) и `/health`, Docker, pytest, GitHub Actions, MLflow. Дрейф: закрытие Orange Line 2022 как реальный аналог «новой автобусной полосы» + симуляция, PSI и KS.
+5. **Capstone (Stage 5).** Кейс Street Bump и эссе «My project in 2030».
+
+## Запуск
+```bash
+pip install -r requirements.txt
+python prepare_data.py
+```
