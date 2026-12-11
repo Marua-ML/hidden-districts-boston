@@ -69,6 +69,20 @@
    "std": 0.0007
   }
  },
+ "mmd_vae_aggregated_posterior": {
+  "mean": 0.0372,
+  "std": 0.007
+ },
+ "vae_latent_mu_p1_p99": [
+  [
+   -1.247,
+   -0.996
+  ],
+  [
+   1.223,
+   1.381
+  ]
+ ],
  "tstr": {
   "real + 300 синтетических редких → real": {
    "ROC-AUC": [
@@ -99,6 +113,23 @@
     0.221,
     0.073
    ]
+  }
+ },
+ "tstr_bootstrap_delta_roc_auc": {
+  "n_rare_test": 14,
+  "n_test": 365,
+  "B": 2000,
+  "TSTR − TRTR": {
+   "ΔROC-AUC": -0.056,
+   "CI 2.5%": -0.11,
+   "CI 97.5%": -0.006,
+   "доля bootstrap с Δ < 0": 0.988
+  },
+  "добавка синтетики − TRTR": {
+   "ΔROC-AUC": -0.03,
+   "CI 2.5%": -0.061,
+   "CI 97.5%": -0.004,
+   "доля bootstrap с Δ < 0": 0.988
   }
  },
  "privacy_dcr": {

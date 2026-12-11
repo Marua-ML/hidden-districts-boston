@@ -71,6 +71,17 @@
    "поездок_в_окне": 6359.8
   }
  },
+ "psi_threshold_other_years": 0.0708,
+ "bus_lane_alarm_other_years_threshold": {
+  "0.0": 0.0,
+  "0.1": 0.0,
+  "0.25": 0.0,
+  "0.5": 0.2
+ },
+ "other_years_windows_over_threshold": [
+  9,
+  15
+ ],
  "api_type_flips": {
   "0": 0.5833333333333334,
   "0.25": 0.5,
@@ -106,5 +117,21 @@
    "объём будни, ×": 1.0813000202178955,
    "KS p (дневной объём)": 0.1093
   }
+ },
+ "orange_line_api_flips_fisher_p": 0.0,
+ "orange_line_volume_excess_vs_control": 0.543,
+ "orange_line_api_type_flips": {
+  "2022": [
+   20,
+   38
+  ],
+  "2023": [
+   9,
+   40
+  ],
+  "2024": [
+   3,
+   40
+  ]
  }
 }
