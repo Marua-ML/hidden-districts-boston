@@ -180,6 +180,14 @@ def main():
         name, df = read_month(m)
         n0 = len(df)
         t = normalize(df)
+        # в части файлов 2022 года время записано в UTC, а не по Бостону: вечерний пик будней уезжает на 21–22 ч.
+        # Проверяю каждый файл: если пик выездов будней позже 20 ч, перевожу время в America/New_York
+        wd = t['start'].dt.dayofweek < 5
+        pm_peak = t.loc[wd, 'start'].dt.hour.value_counts().reindex(range(13, 24), fill_value=0).idxmax()
+        utc = pm_peak >= 20
+        if utc:
+            for col in ['start', 'end']:
+                t[col] = t[col].dt.tz_localize('UTC').dt.tz_convert('America/New_York').dt.tz_localize(None)
         dur = (t['end'] - t['start']).dt.total_seconds()
         no_station = t['s_id'].isna() | t['e_id'].isna()
         bad = (dur < 60) | (dur > 24 * 3600)
@@ -208,7 +216,7 @@ def main():
         arr.index.names = ['tract', 'hour']
         parts.append(dep.join(arr, how='outer').fillna(0).astype('int32').reset_index())
 
-        quality.append({'file': name, 'rows': n0, 'no_station': int(no_station.sum()),
+        quality.append({'file': name, 'rows': n0, 'utc_fixed': bool(utc), 'no_station': int(no_station.sum()),
                         'short_or_long': int((bad & ~no_station).sum()), 'kept': len(t),
                         'start_outside_tracts': int(t['s_tract'].isna().sum()),
                         'end_outside_tracts': int(t['e_tract'].isna().sum())})
