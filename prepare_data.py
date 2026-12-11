@@ -6,7 +6,7 @@ import io
 import json
 import zipfile
 from pathlib import Path
-from urllib.request import urlopen, urlretrieve
+from urllib.request import Request, urlopen, urlretrieve
 
 import numpy as np
 import pandas as pd
@@ -27,7 +27,8 @@ CR = 'https://api.censusreporter.org/1.0'
 def cached(url, path):
     if not path.exists():
         print('скачиваю', url)
-        path.write_bytes(urlopen(url, timeout=300).read())
+        # census reporter отвечает 403 на питоновский user-agent по умолчанию
+        path.write_bytes(urlopen(Request(url, headers={'User-Agent': 'rk2-ml-course-project'}), timeout=300).read())
     return path
 
 

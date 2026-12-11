@@ -6,3 +6,4 @@ data/raw/
 *.zip
 mlruns/
 .DS_Store
+data_test/
