@@ -2,7 +2,10 @@ __pycache__/
 *.pyc
 .ipynb_checkpoints/
 .venv/
-data/raw/
+# сырьё: поездки и GTFS большие (до 133 МБ на файл), в git только мелкие json и контрольные суммы
+data/raw/*
+!data/raw/*.json
+!data/raw/checksums.md5
 *.zip
 mlruns/
 .DS_Store
