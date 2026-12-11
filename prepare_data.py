@@ -39,18 +39,23 @@ def load_tracts():
     # доход (B19013) и население (B01003) по каждому tract, вместе с погрешностью (MOE 90%)
     rows = []
     for c in COUNTIES:
-        d = json.loads(cached(f'{CR}/data/show/{ACS}?table_ids=B19013,B01003&geo_ids=140|{c}',
-                              RAW / f'{ACS}_{c}.json').read_text())
+        d = json.loads(cached(f'{CR}/data/show/{ACS}?table_ids=B19013,B01003,B14001&geo_ids=140|{c}',
+                              RAW / f'{ACS}_B14001_{c}.json').read_text())
         for gid, t in d['data'].items():
             rows.append({'geoid': gid,
                          'income': t['B19013']['estimate']['B19013001'],
                          'income_moe': t['B19013']['error']['B19013001'],
-                         'population': t['B01003']['estimate']['B01003001']})
+                         'population': t['B01003']['estimate']['B01003001'],
+                         # доля студентов колледжа и аспирантов: у них низкий измеренный доход, но это не бедность
+                         'students': (t['B14001']['estimate']['B14001008'] or 0) + (t['B14001']['estimate']['B14001009'] or 0),
+                         'pop3plus': t['B14001']['estimate']['B14001001']})
     acs = pd.DataFrame(rows)
     # правило для дохода: нет оценки -> tract без дохода (в анализ bias не идёт);
     # 250001 = верхняя граница шкалы ACS ("250k+"), помечаю отдельно; MOE пригодится для проверки устойчивости
     acs['income'] = pd.to_numeric(acs['income'])
     acs['income_moe'] = pd.to_numeric(acs['income_moe'])
+    acs['student_share'] = acs['students'] / acs['pop3plus'].where(acs['pop3plus'] > 0)
+    acs = acs.drop(columns=['students', 'pop3plus'])
     acs['income_topcoded'] = acs['income'] >= 250001
     acs['income_rel_moe'] = acs['income_moe'] / acs['income']
     shapes = {f['properties']['geoid']: shape(f['geometry']) for f in geo['features']}
