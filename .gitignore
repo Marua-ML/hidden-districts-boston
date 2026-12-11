@@ -7,3 +7,4 @@ data/raw/
 mlruns/
 .DS_Store
 data_test/
+mlflow.db

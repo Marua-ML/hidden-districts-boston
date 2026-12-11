@@ -57,8 +57,51 @@ ML II, RK2, Project 1 (Urban Mobility). Marua Makpyr.
 ## Что сдаётся
 Репозиторий, отчёт PDF 6–8 страниц, Model Card, демо-видео до 2 минут. В README будет раздел про использование ИИ-инструментов.
 
+## Структура
+| Что | Где |
+|---|---|
+| сборка данных | `prepare_data.py` → `data/` (сырьё в `data/raw/`, в git не идёт) |
+| общие загрузчики | `common.py` |
+| Stage 1–4 | `notebooks/01_clusters.ipynb`, `02_generative.ipynb`, `03_bias.ipynb`, `04_drift.ipynb` |
+| числа для отчёта | `results/stage*.json` (сохраняет последняя ячейка каждого ноутбука) |
+| модели | `models/zone_type_v1.joblib` (типы зон, для API), `models/cgan_v1.pt` |
+| сервис | `api/main.py`, `tests/`, `Dockerfile`, `.github/workflows/ci.yml` |
+| Model Card | `model_card.md` |
+
 ## Запуск
 ```bash
 pip install -r requirements.txt
-python prepare_data.py
+python prepare_data.py              # ~5 минут, скачает ~1 ГБ поездок
+jupyter nbconvert --to notebook --execute --inplace notebooks/0*.ipynb
 ```
+
+API:
+```bash
+docker build -t hidden-districts-api .
+docker run -p 8000:8000 hidden-districts-api
+curl localhost:8000/health
+curl -X POST localhost:8000/predict -H 'content-type: application/json' \
+  -d '{"weekday": [0,0,0,0,0,1,4,9,12,5,3,3,3,3,3,3,4,5,4,3,2,1,1,0], "weekend": [0,0,0,0,0,0,1,2,3,4,5,5,5,5,5,4,4,3,3,2,1,1,0,0]}'
+```
+
+Тесты и линтер: `pytest -q tests`, `ruff check api tests`. MLflow: `mlflow ui --backend-store-uri sqlite:///mlflow.db`.
+
+## Откат (rollback)
+Модель, которую отдаёт API, задаётся переменной окружения `MODEL_PATH`. Каждая версия лежит отдельным файлом (`models/zone_type_v1.joblib`, `v2`, ...) и записана в MLflow со своими метриками.
+
+1. **Когда откатывать:** после выкладки новой версии `/health` не отвечает, тесты в CI падают, или монитор дрейфа (`notebooks/04_drift.ipynb`) показывает, что доля зон, сменивших тип, резко выросла без реальной причины в городе.
+2. **Как:** запустить контейнер предыдущего тега с прежним `MODEL_PATH`:
+   ```bash
+   docker run -p 8000:8000 -e MODEL_PATH=/app/models/zone_type_v1.joblib hidden-districts-api:v1
+   ```
+   или вернуть файл модели из MLflow-run предыдущей версии.
+3. **Проверка после отката:** `curl /health` показывает прежний `model_version`, тесты `pytest` проходят.
+4. **Потом:** разобраться, что сломалось (данные, сдвиг времени, как с UTC в файлах 2022 года, или сама модель), и только после этого выкатывать снова.
+
+## Качество данных
+- В файлах января–августа 2022 время поездок записано в UTC, а не по Бостону. `prepare_data.py` проверяет каждый файл (вечерний пик будней позже 20 ч = UTC) и переводит время; такие файлы отмечены в `data/quality_log.csv`.
+- В апреле 2023 Bluebikes сменил id станций, поэтому станции сопоставляются по координатам (ближе 60 м = та же станция).
+- Метель 23.02.2026 (одна поездка за сутки) — скорее всего, отключение сервиса, а не спрос.
+
+## Использование ИИ-инструментов
+Задание разрешает ИИ-инструменты, если указано, где и как. Я использовала Claude (Anthropic) как помощника: для поиска и проверки источников данных, при написании и отладке кода ноутбуков и API, и для проверки выводов (не утверждаю ли я больше, чем показывают числа). Постановка вопросов, выбор данных и методов, интерпретация результатов и все выводы в отчёте — мои, и каждое число воспроизводится из репозитория.
