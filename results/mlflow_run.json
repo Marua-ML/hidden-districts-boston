@@ -1,0 +1,55 @@
+{
+ "tracking_uri": "sqlite:///mlflow.db",
+ "experiment": "hidden-districts",
+ "run_id": "e3bf611f1ead4fe49a3d4ebaf37c39a8",
+ "run_name": "zone_type_v1",
+ "status": "FINISHED",
+ "params": {
+  "features": "48 hourly shares (weekday + weekend)",
+  "k": "3",
+  "min_trips_per_year": "2500",
+  "pca_components": "3",
+  "seed": "7",
+  "window": "2025-12..2026-11"
+ },
+ "metrics": {
+  "ari_bootstrap_mean": 0.896,
+  "ari_bootstrap_std": 0.038,
+  "ari_kmeans_vs_gmm_mean": 0.432,
+  "ari_kmeans_vs_gmm_std": 0.002,
+  "bus_lane_psi_mean": 0.067,
+  "null_ari_bootstrap_mean": 0.709,
+  "null_ari_bootstrap_std": 0.087,
+  "null_ari_kmeans_vs_gmm_mean": 0.625,
+  "null_ari_kmeans_vs_gmm_std": 0.168,
+  "psi_threshold_calibrated": 0.02227251717879316,
+  "silhouette_excess_mean": 0.014,
+  "silhouette_excess_std": 0.021,
+  "silhouette_mean": 0.311,
+  "silhouette_std": 0.0
+ },
+ "metric_history": {
+  "bus_lane_psi_mean": [
+   {
+    "step": 0,
+    "value": 0.012
+   },
+   {
+    "step": 10,
+    "value": 0.011
+   },
+   {
+    "step": 25,
+    "value": 0.018
+   },
+   {
+    "step": 50,
+    "value": 0.067
+   }
+  ]
+ },
+ "artifact_dir": "mlruns/1/e3bf611f1ead4fe49a3d4ebaf37c39a8/artifacts",
+ "model_artifacts": [
+  "mlruns/1/e3bf611f1ead4fe49a3d4ebaf37c39a8/artifacts/zone_type_v1.joblib"
+ ]
+}

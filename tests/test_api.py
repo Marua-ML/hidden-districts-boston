@@ -1,3 +1,5 @@
+import json
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -52,9 +54,13 @@ def test_scale_does_not_matter():
     {'weekday': [-1.0] + [1.0] * 23, 'weekend': [1.0] * 24},  # отрицательное число
     {'weekday': [0.0] * 24, 'weekend': [1.0] * 24},          # ни одной поездки
     {'weekday': [1.0] * 24},                                 # нет выходных
+    {'weekday': [float('inf')] + [1.0] * 23, 'weekend': [1.0] * 24},  # бесконечность
+    {'weekday': [1.0] * 24, 'weekend': [float('nan')] + [1.0] * 23},  # NaN
 ])
 def test_invalid_input_rejected(bad):
-    assert client.post('/predict', json=bad).status_code == 422
+    # тело собираю сам: json.dumps пишет inf/nan как Infinity/NaN, httpx такие числа отправлять отказывается
+    r = client.post('/predict', content=json.dumps(bad), headers={'content-type': 'application/json'})
+    assert r.status_code == 422
 
 
 def test_real_zones_match_notebook():
