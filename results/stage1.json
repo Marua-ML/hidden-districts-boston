@@ -1,12 +1,12 @@
 {
  "orange_line_ratio_by_year": {
-  "2022": 1.46,
+  "2022": 1.45,
   "2023": 0.96,
   "2024": 1.2,
   "2025": 1.03,
   "2026": 1.04
  },
- "orange_line_excess_vs_other_years": 0.381,
+ "orange_line_excess_vs_other_years": 0.371,
  "pca_evr3": 0.647,
  "trustworthiness": {
   "PCA 2D": 0.874,
