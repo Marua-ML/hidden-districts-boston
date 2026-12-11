@@ -55,24 +55,25 @@ ML II, RK2, Project 1 (Urban Mobility). Marua Makpyr.
    - Эссе «My project in 2030»: foundation models, регуляция, edge AI, объяснимость.
 
 ## Что сдаётся
-Репозиторий, отчёт PDF 6–8 страниц, Model Card, демо-видео до 2 минут. В README будет раздел про использование ИИ-инструментов.
+Репозиторий, отчёт `report/report.pdf` (7 страниц), Model Card `model_card.md`, демо-видео до 2 минут. Раздел про использование ИИ-инструментов — в конце этого README и в отчёте.
 
 ## Структура
 | Что | Где |
 |---|---|
-| сборка данных | `prepare_data.py` → `data/` (сырьё в `data/raw/`, в git не идёт) |
-| общие загрузчики | `common.py` |
+| сборка данных | `notebooks/00_data.ipynb` → `data/`; источники, лицензии и словарь колонок в `data/README.md` |
 | Stage 1–4 | `notebooks/01_clusters.ipynb`, `02_generative.ipynb`, `03_bias.ipynb`, `04_drift.ipynb` |
 | числа для отчёта | `results/stage*.json` (сохраняет последняя ячейка каждого ноутбука) |
 | модели | `models/zone_type_v1.joblib` (типы зон, для API), `models/cgan_v1.pt` |
 | сервис | `api/main.py`, `tests/`, `Dockerfile`, `.github/workflows/ci.yml` |
 | Model Card | `model_card.md` |
+| отчёт | `report/report.pdf`, собирается из `results/*.json`: `python report/build_report.py` |
 
 ## Запуск
 ```bash
 pip install -r requirements.txt
-python prepare_data.py              # ~5 минут, скачает ~1 ГБ поездок
-jupyter nbconvert --to notebook --execute --inplace notebooks/0*.ipynb
+# готовые данные уже в data/, шаг 00 нужен только чтобы собрать их заново (~5 минут, скачает ~1 ГБ поездок)
+jupyter nbconvert --to notebook --execute --inplace notebooks/00_data.ipynb
+jupyter nbconvert --to notebook --execute --inplace notebooks/0[1-4]*.ipynb
 ```
 
 API:
@@ -99,7 +100,7 @@ curl -X POST localhost:8000/predict -H 'content-type: application/json' \
 4. **Потом:** разобраться, что сломалось (данные, сдвиг времени, как с UTC в файлах 2022 года, или сама модель), и только после этого выкатывать снова.
 
 ## Качество данных
-- В файлах января–августа 2022 время поездок записано в UTC, а не по Бостону. `prepare_data.py` проверяет каждый файл (вечерний пик будней позже 20 ч = UTC) и переводит время; такие файлы отмечены в `data/quality_log.csv`.
+- В файлах января–августа 2022 время поездок записано в UTC, а не по Бостону. `00_data.ipynb` проверяет каждый файл (вечерний пик будней позже 20 ч = UTC) и переводит время; такие файлы отмечены в `data/quality_log.csv`.
 - В апреле 2023 Bluebikes сменил id станций, поэтому станции сопоставляются по координатам (ближе 60 м = та же станция).
 - Метель 23.02.2026 (одна поездка за сутки) — скорее всего, отключение сервиса, а не спрос.
 
