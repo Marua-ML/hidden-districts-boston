@@ -22,6 +22,7 @@ BUCKET = 'https://s3.amazonaws.com/hubway-data/'
 # округа, по которым ходит Bluebikes: Suffolk (Бостон), Middlesex (Кембридж, Сомервилл), Norfolk (Бруклайн), Essex (Салем)
 COUNTIES = ['05000US25025', '05000US25017', '05000US25021', '05000US25009']
 CR = 'https://api.censusreporter.org/1.0'
+ACS = 'acs2024_5yr'  # ACS 2020-2024, фиксирую выпуск
 
 
 def cached(url, path):
@@ -38,17 +39,24 @@ def load_tracts():
     # доход (B19013) и население (B01003) по каждому tract, вместе с погрешностью (MOE 90%)
     rows = []
     for c in COUNTIES:
-        d = json.loads(cached(f'{CR}/data/show/latest?table_ids=B19013,B01003&geo_ids=140|{c}',
-                              RAW / f'acs_{c}.json').read_text())
+        d = json.loads(cached(f'{CR}/data/show/{ACS}?table_ids=B19013,B01003&geo_ids=140|{c}',
+                              RAW / f'{ACS}_{c}.json').read_text())
         for gid, t in d['data'].items():
             rows.append({'geoid': gid,
                          'income': t['B19013']['estimate']['B19013001'],
                          'income_moe': t['B19013']['error']['B19013001'],
                          'population': t['B01003']['estimate']['B01003001']})
     acs = pd.DataFrame(rows)
+    # правило для дохода: нет оценки -> tract без дохода (в анализ bias не идёт);
+    # 250001 = верхняя граница шкалы ACS ("250k+"), помечаю отдельно; MOE пригодится для проверки устойчивости
+    acs['income'] = pd.to_numeric(acs['income'])
+    acs['income_moe'] = pd.to_numeric(acs['income_moe'])
+    acs['income_topcoded'] = acs['income'] >= 250001
+    acs['income_rel_moe'] = acs['income_moe'] / acs['income']
     shapes = {f['properties']['geoid']: shape(f['geometry']) for f in geo['features']}
     names = {f['properties']['geoid']: f['properties']['name'] for f in geo['features']}
-    return geo, shapes, names, acs
+    aland = {f['properties']['geoid']: float(f['properties']['aland']) for f in geo['features']}
+    return geo, shapes, names, aland, acs
 
 
 def read_month(m):
@@ -95,8 +103,47 @@ def normalize(df):
     return out
 
 
+def km(lat1, lng1, lat2, lng2):
+    # на масштабе города хватает плоского приближения
+    return np.hypot((lat1 - lat2) * 111.32, (lng1 - lng2) * 82.0)
+
+
+def transit_features(tracts, shapes):
+    # инфраструктура общественного транспорта из MBTA GTFS: метро, электрички, автобусные остановки
+    z = zipfile.ZipFile(cached('https://cdn.mbta.com/MBTA_GTFS.zip', RAW / 'MBTA_GTFS.zip'))
+    stops = pd.read_csv(z.open('stops.txt'), low_memory=False)
+    platforms = stops[stops['location_type'] == 0]
+    rapid = platforms[platforms['vehicle_type'].isin([0, 1])]  # light rail + subway
+    rapid = rapid.groupby(rapid['parent_station'].fillna(rapid['stop_id']))[['stop_lat', 'stop_lon']].mean()
+    rail = platforms[platforms['vehicle_type'] == 2]
+    rail = rail.groupby(rail['parent_station'].fillna(rail['stop_id']))[['stop_lat', 'stop_lon']].mean()
+    bus = platforms[platforms['vehicle_type'] == 3][['stop_lat', 'stop_lon']]
+
+    def count_in(points, gid):
+        poly = shapes[gid]
+        return sum(poly.contains(Point(x, y)) for y, x in points[['stop_lat', 'stop_lon']].values)
+
+    rows = []
+    for _, t in tracts.iterrows():
+        rows.append({'geoid': t['geoid'],
+                     'n_rapid': count_in(rapid, t['geoid']),
+                     'n_rail': count_in(rail, t['geoid']),
+                     'n_bus_stops': count_in(bus, t['geoid']),
+                     'dist_rapid_km': km(t['lat'], t['lng'], rapid['stop_lat'], rapid['stop_lon']).min(),
+                     'dist_downtown_km': km(t['lat'], t['lng'], 42.3555, -71.0603)})  # Downtown Crossing
+    return pd.DataFrame(rows)
+
+
+def weather():
+    url = ('https://archive-api.open-meteo.com/v1/archive?latitude=42.36&longitude=-71.06'
+           '&start_date=2022-01-01&end_date=2026-11-30&timezone=America%2FNew_York'
+           '&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum,wind_speed_10m_max')
+    d = json.loads(cached(url, RAW / 'weather_boston.json').read_text())['daily']
+    return pd.DataFrame(d).rename(columns={'time': 'date'})
+
+
 def main():
-    geo, shapes, names, acs = load_tracts()
+    geo, shapes, names, aland, acs = load_tracts()
     gids = list(shapes)
     tree = STRtree([shapes[g] for g in gids])
 
@@ -107,7 +154,23 @@ def main():
                 return gids[i]
         return None
 
-    station_tract, station_rows, parts, quality = {}, [], [], []
+    # в апреле 2023 bluebikes сменил id станций (178 -> A32011), поэтому одну и ту же
+    # физическую станцию узнаю по координатам: всё, что ближе 60 м к известной, это она же
+    phys, key2pid, parts, quality, activity = [], {}, [], [], []
+
+    def resolve(key, lat, lng, name):
+        if key in key2pid:
+            return
+        if phys:
+            lats = np.array([q['lat'] for q in phys]); lngs = np.array([q['lng'] for q in phys])
+            d = km(lat, lng, lats, lngs)
+            if d.min() < 0.06:
+                key2pid[key] = phys[int(d.argmin())]['pid']
+                return
+        pid = len(phys)
+        phys.append({'pid': pid, 'name': name, 'lat': lat, 'lng': lng, 'tract': tract_of(lng, lat)})
+        key2pid[key] = pid
+
     for m in MONTHS:
         name, df = read_month(m)
         n0 = len(df)
@@ -117,18 +180,21 @@ def main():
         bad = (dur < 60) | (dur > 24 * 3600)
         t = t[~bad & ~no_station]
 
-        # координаты станции = медиана по её поездкам за месяц, станцию кладу в tract один раз
-        for key, g in t.groupby('s_id'):
-            if key not in station_tract:
-                lat, lng = g['s_lat'].median(), g['s_lng'].median()
-                station_tract[key] = tract_of(lng, lat)
-                station_rows.append({'station': key, 'name': g['s_name'].iloc[0], 'lat': lat, 'lng': lng,
-                                     'tract': station_tract[key], 'first_month': str(m)})
-        for key, g in t.groupby('e_id'):
-            if key not in station_tract:
-                station_tract[key] = tract_of(g['e_lng'].median(), g['e_lat'].median())
+        # координаты станции = медиана по её поездкам за месяц
+        for side in ['s', 'e']:
+            g = t.groupby(f'{side}_id').agg(lat=(f'{side}_lat', 'median'), lng=(f'{side}_lng', 'median'))
+            for key, r in g.iterrows():
+                resolve(key, r['lat'], r['lng'], key)
+        for key, nm in t.groupby('s_id')['s_name'].first().items():
+            if phys[key2pid[key]]['name'] == key:
+                phys[key2pid[key]]['name'] = nm
 
-        t = t.assign(s_tract=t['s_id'].map(station_tract), e_tract=t['e_id'].map(station_tract))
+        tract_of_pid = {q['pid']: q['tract'] for q in phys}
+        t = t.assign(s_pid=t['s_id'].map(key2pid), e_pid=t['e_id'].map(key2pid))
+        t = t.assign(s_tract=t['s_pid'].map(tract_of_pid), e_tract=t['e_pid'].map(tract_of_pid))
+        act = t.groupby('s_pid').size()
+        activity.append(pd.DataFrame({'pid': act.index, 'month': str(m), 'trips': act.values}))
+
         dep = (t.dropna(subset=['s_tract'])
                .groupby(['s_tract', t['start'].dt.floor('h')])
                .agg(dep=('casual', 'size'), dep_casual=('casual', 'sum')))
@@ -139,24 +205,30 @@ def main():
 
         quality.append({'file': name, 'rows': n0, 'no_station': int(no_station.sum()),
                         'short_or_long': int((bad & ~no_station).sum()), 'kept': len(t),
-                        'outside_tracts': int(t['s_tract'].isna().sum())})
-        print(quality[-1])
+                        'start_outside_tracts': int(t['s_tract'].isna().sum()),
+                        'end_outside_tracts': int(t['e_tract'].isna().sum())})
+        print(quality[-1], 'physical stations:', len(phys))
 
+    # поездка, начатая в конце месяца, может закончиться в следующем: groupby складывает такие куски
     th = pd.concat(parts).groupby(['tract', 'hour'], as_index=False).sum()
-    # поездка, начатая в конце месяца, может закончиться в следующем: arr уже сложились groupby
     th.to_parquet(DATA / 'tract_hour.parquet', index=False)
 
-    st = pd.DataFrame(station_rows)
+    st = pd.DataFrame(phys)
+    act = pd.concat(activity)
+    st = st.merge(act.groupby('pid')['month'].agg(first_month='min', last_month='max'), on='pid')
     st.to_csv(DATA / 'stations.csv', index=False)
+    act.to_csv(DATA / 'station_month.csv', index=False)
     pd.DataFrame(quality).to_csv(DATA / 'quality_log.csv', index=False)
 
     used = sorted(th['tract'].unique())
     tracts = acs[acs['geoid'].isin(used)].copy()
     tracts['name'] = tracts['geoid'].map(names)
-    tracts['area_km2'] = [shapes[g].area * 111.32 * 82.0 for g in tracts['geoid']]  # грубо: градусы -> км на 42° с.ш.
+    tracts['area_km2'] = tracts['geoid'].map(aland) / 1e6
     c = [shapes[g].centroid for g in tracts['geoid']]
     tracts['lat'], tracts['lng'] = [p.y for p in c], [p.x for p in c]
+    tracts = tracts.merge(transit_features(tracts, shapes), on='geoid')
     tracts.to_csv(DATA / 'tracts.csv', index=False)
+    weather().to_csv(DATA / 'weather_daily.csv', index=False)
     geo['features'] = [f for f in geo['features'] if f['properties']['geoid'] in set(used)]
     (DATA / 'tracts.geojson').write_text(json.dumps(geo))
     print('tracts:', len(used), 'stations:', len(st), 'rows:', len(th))
